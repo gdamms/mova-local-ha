@@ -40,6 +40,7 @@ import binascii
 import functools
 import json
 import logging
+import time
 
 from . import entities as ent
 from .commands import CLEAN_PERIOD, FAN, WATER_LEVEL
@@ -188,6 +189,7 @@ async def _run(name, ctx, params):
         raise
     started = _ok(result, name)
     if started:
+        ctx.last_repeats = (time.time(), params.get("repeats", 1))  # read by vacuum_card
         log.info("%s sent", name)
     if genius:
         if started:
