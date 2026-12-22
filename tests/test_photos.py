@@ -5,7 +5,9 @@ import json
 from conftest import DID, Client, http_request
 from test_cloud_api import CTRL, RESULT, app_ctx, ctrl, reply, run
 
-from mova_local import photos
+from mova_local import cipher, photos
+from mova_local.guard import Guard
+from mova_local.store import Store
 
 PATH = "/file-bridge/user/getDeiviceFile"
 JPEG = b"\xff\xd8\xff\xe0" + b"photo-bytes"
@@ -179,3 +181,34 @@ def test_leading_slash_name_from_the_integration(tls_files, tmp_path):
             await c.nothing()
             assert ledger(tmp_path) == ["/data/record/ai_image/7.jpg"]
     run(go())
+
+
+def test_keep_always_sends_a_pwd_and_asks_once_per_key(tmp_path, monkeypatch):
+    """Photos(keep=True): never an empty pwd, with which the robot deletes its file; the key tells reused names apart."""
+    store, sent = Store(tmp_path), []
+
+    class Robot:
+        async def call(self, method, params, timeout, origin):
+            value = json.loads(params["in"][0]["value"])
+            Guard(store).check(method, params, origin)
+            sent.append(value)
+            arrival = store.resolve_upload("camera/" + value["object"])
+            arrival.parent.mkdir(parents=True, exist_ok=True)
+            arrival.write_bytes(cipher._openssl(["enc", "-aes-128-ecb", "-K", cipher._md5hex(value["pwd"])], JPEG))
+            return {"code": 0}
+    name = "data/record/ai_image/6.jpg"
+
+    async def go():
+        p = photos.Photos(Robot(), store, keep=True)
+        assert await p.get(name, "11", ask=False) is None and sent == []
+        with monkeypatch.context() as m:  # no openssl to open the copy: not asked for
+            m.setattr(cipher, "openssl_path", lambda: None)
+            assert await p.get(name, "11") is None and sent == []
+        with monkeypatch.context() as m:  # the pwd could not be recorded: not asked for
+            m.setattr(store, "upload_pwd_set", lambda *a: False)
+            assert await p.get(name, "11") is None and sent == []
+        assert await p.get(name, "11") == JPEG and await p.get(name, "11") == JPEG
+        assert await p.get(name, "12") == JPEG  # the same file name in a later clean
+    run(go())
+    assert [v["object"] for v in sent] == ["aiimg_6-11.jpg", "aiimg_6-12.jpg"]
+    assert all(v["name"] == "/" + name and len(v["pwd"]) == 32 for v in sent)
