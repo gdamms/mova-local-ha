@@ -41,6 +41,7 @@ Never in source, image, docs, logs or test fixtures:
 - vendor app constants (Basic auth value, client ids, AES IVs, the vendor client certificate and key);
 - firmware binaries, app extracts;
 - the user's DID, uid, MAC, IPs, maps or photos.
+The broker reads the robot's MQTT password at each connect and keeps it in memory only, as an `mqtt_codec.Secret` that never prints: the cloud relay (`cloud_relay.py`, off by default) needs it to connect in the robot's name.
 Secrets come from add-on options of type `password` or from files the user provides outside the repo. Mask them in logs.
 
 ### R7. Ids must not move
