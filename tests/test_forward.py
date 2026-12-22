@@ -118,7 +118,8 @@ def frames_map_id(text):
     return frames.decode(text).map_id
 
 
-def test_path_collected_deduplicated_capped_and_cleared(tls_files, tmp_path):
+def test_path_collected_deduplicated_capped_and_cleared(tls_files, tmp_path, monkeypatch):
+    monkeypatch.setattr("mova_local.forward.PATH_PERIOD", 0)
     async def go():
         async with app_ctx(tls_files, tmp_path) as (app, c, aport, bport):
             ha = await integration(bport, 6)

@@ -69,6 +69,7 @@ options:
   album_export: false
   robot_firmware: ""
   album_iv: ""
+  external_app: false
   map_destructive: false
   camera_pin: ""
   camera_pin_change: false
@@ -124,6 +125,7 @@ schema:
   album_export: "bool"
   robot_firmware: "str?"
   album_iv: "password?"
+  external_app: "bool"
   map_destructive: "bool"
   camera_pin: "password?"
   camera_pin_change: "bool"

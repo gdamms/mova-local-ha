@@ -6,6 +6,7 @@ import signal
 from types import SimpleNamespace
 
 from mova_local import __main__ as entry
+from mova_local import vacuum_card
 
 
 def test_sigterm_runs_stop(monkeypatch):
@@ -304,6 +305,21 @@ def test_startup_smoke_every_provider_route_and_suffix(tls_files, tmp_path, fake
             assert len(new) == 7 and new <= {(c, s) for c, s, n in items}  # slice D's suffixes are compared too
         finally:
             await entry.stop(app)
+    run(go())
+
+
+def test_external_app_is_off_by_default(tls_files, tmp_path):
+    async def go():
+        for kw, there in (({}, False), ({"external_app": True}, True)):
+            app = await entry.start(wcfg(tls_files, **kw), tmp_path, "127.0.0.1")
+            try:
+                cards = [p for p in app.ctx.providers if isinstance(p, vacuum_card.VacuumCard)]
+                assert len(cards) == there and all(c.extras is app.extras for c in cards)
+                app.robot.cache.update(rich_cache(app))
+                web._provider_routes(app.ctx)
+                assert duplicates(suffixes(app)) == []
+            finally:
+                await entry.stop(app)
     run(go())
 
 

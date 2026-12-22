@@ -78,6 +78,7 @@ class Config:
     # R22: used until the robot reports its own version (it does so only now and then); the album proof is pinned to it
     robot_firmware: str = _opt("str?", "")
     album_iv: str = _opt("str?", "", secret=True)  # album.py: the firmware's album IV, hex; supplied by the user (R6)
+    external_app: bool = _opt("bool", False)  # vacuum_card.py: maps, path and commands for a card or an app
     map_destructive: bool = _opt("bool", False)  # PHASE2 §B4: class X map edits; off until the restore test (Q1)
     # camera
     camera_pin: str = _opt("str?", "", secret=True)
