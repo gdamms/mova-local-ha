@@ -219,3 +219,20 @@ def test_no_mqtt_host_no_discovery(tls_files, tmp_path):
         async with app_ctx(tls_files, tmp_path, robot=False) as (app, c, aport, bport):
             assert app.discovery is None
     run(go())
+
+
+def test_a_change_wakes_the_wait_for_a_packet():
+    """_Conn.recv returns None as soon as the event is set, and loses nothing that arrives around it."""
+    async def go():
+        reader, wake = asyncio.StreamReader(), asyncio.Event()
+        conn = discovery._Conn(reader, None)
+        asyncio.get_running_loop().call_later(0.02, wake.set)
+        assert await asyncio.wait_for(conn.recv(5, wake), 1) is None
+        wake.clear()
+        packet = m.build_publish("a/b", b"x", 0, None)
+        reader.feed_data(packet[:3])
+        with pytest.raises(TimeoutError):
+            await conn.recv(0.05, wake)
+        reader.feed_data(packet[3:])
+        assert (await conn.recv(1, wake)).payload == b"x"
+    asyncio.run(go())

@@ -107,6 +107,7 @@ class Robot:
         self.last_seen = None
         self.connected_at = None  # epoch s of the last robot connect or takeover: the cache may predate it
         self.cache = {}  # (siid, piid) -> (value, update time in ms)
+        self.changed = lambda: None  # discovery: something new to publish, without waiting for its next tick
         self._pending = {}  # call id -> future
         self._seen_kinds = set()
         self._recent_events = {}  # insertion-ordered set of recent event keys  # (topic kind, method) pairs already logged once
@@ -201,6 +202,8 @@ class Robot:
                 continue
             if "value" not in it or (need_code and code != 0):
                 continue  # PROTOCOL §4.3: code 0 means valid
+            if self.cache.get(key, (None,))[0] != it["value"]:
+                self.changed()
             self.cache[key] = (it["value"], now)
             self.cache.pop((entities.ABSENT, *key), None)
 
