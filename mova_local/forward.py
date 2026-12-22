@@ -16,7 +16,8 @@ from . import frames
 log = logging.getLogger(__name__)
 
 PATH_FILE = "map_path.txt"  # RULES §2
-PATH_MAX = 30000  # PROTOCOL §4.5 step 4: keep the last 30,000 characters
+PATH_MAX = 120000  # PROTOCOL §4.5 step 4 keeps 30,000 characters; a whole vacuum-then-mop clean is longer
+PATH_PERIOD = 30.0  # s between two writes of the path to the disk, often an SD card
 
 # inferred (stub): saved-map pixel -> frame-map pixel. The spec gives only "the low 6 bits are the room id"
 # for saved maps [unverified] (PROTOCOL §7) and p >> 2 = room 1..60, 61 unknown, 62 floor, 63 wall for frame
@@ -35,6 +36,7 @@ class Forward:
         self._tails = set()  # (frame type, tail key names) already logged (#12)
         file = store.root / PATH_FILE
         self.path = file.read_text(errors="replace")[-PATH_MAX:] if file.exists() else ""
+        self._path_saved = float("-inf")
         broker.on_robot_publish(self._on_publish)
 
     def topic(self):
@@ -179,7 +181,10 @@ class Forward:
 
     def _set_path(self, path):
         self.path = path
-        # shortcut: one atomic write per live frame; batch it if frame rates ever make the disk busy
+        now = time.monotonic()
+        if path and now - self._path_saved < PATH_PERIOD:
+            return
+        self._path_saved = now
         try:
             self.store.write_atomic(PATH_FILE, path.encode())
         except OSError as e:  # never let a disk error stop the push itself

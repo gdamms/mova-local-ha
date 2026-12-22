@@ -38,7 +38,7 @@ from types import SimpleNamespace
 from . import cloud_api, config, dnsd, extras, hass_ws, httpd, hub, mapdata, mapvault, preflight, provider, say
 from . import album, cruise, gallery, mapedit, onboard, photo_export, rooms, settings, shortcuts, station, tasks, teasepet
 from . import mqtt_codec as m
-from . import takephoto, uploads, voices, web
+from . import takephoto, uploads, vacuum_card, voices, web
 from .ui import map as map_page
 from .ui import setup as setup_page
 from .broker import Broker, tls_context
@@ -642,6 +642,10 @@ async def start(cfg, root, host=None):
         FillLight(camera),  # PLAN3: fill light (10001/3), tease-pet sounds (7/2)
         teasepet.TeasePet(),
     ]
+    card = None
+    if cfg.external_app:
+        card = vacuum_card.VacuumCard(robot, store, forward, edit, lambda: request_frame(app, ("card",)), cfg.device_model)
+        providers.append(card)
     if cfg.album_export:  # a provider for its debug route; its loop starts below, with photo_export (R22)
         app.album = album.AlbumExport(robot, guard, store, cfg.photo_export_dir, cfg.album_iv,
                                       online=lambda: broker.robot_online,
@@ -654,6 +658,8 @@ async def start(cfg, root, host=None):
     app.api = cloud_api.CloudApi(cfg, broker, robot, forward, store)
 
     take_frame = _live_map(app, forward, broker, app.tasks)
+    if card is not None:
+        broker.on_robot_publish(card.on_publish)
 
     def on_robot_peer(ip):
         app.robot_peer = ip
@@ -689,6 +695,8 @@ async def start(cfg, root, host=None):
             app.held.add((53, "udp"))
     app.extras = extras.Extras(robot, store, map_id=sel)  # without map_id room schedules answer 409
     app.extras.live = lambda: getattr(getattr(app, "forward", None), "live", None)  # mop again, robot docked
+    if card is not None:
+        card.extras = app.extras
     app.say = say.Say(camera)
 
     if cfg.photo_export and not setup_mode:
