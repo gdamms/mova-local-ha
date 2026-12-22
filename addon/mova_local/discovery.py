@@ -32,6 +32,7 @@ RETRY_AFTER = 1.1  # provider.Context.call's default per-key period, plus a marg
 
 BASE = "mova_local"  # inferred: RULES §3 gives mova_local/<DID> as the example base topic; also the client id stem
 DID_FILE = "discovery_did"  # inferred: last DID configs were published for, so a change can clear them (§3.1)
+GATHER = 0.1  # s
 TICK = 2.0  # inferred: seconds between availability/sensor checks and the longest wait for a packet
 KEEPALIVE = 60  # inferred
 CONNECT_TIMEOUT = 10.0  # inferred
@@ -119,6 +120,8 @@ class Discovery:
         self._task = None
         self._tasks = set()
         self._connected = False
+        self._changed = asyncio.Event()
+        robot.changed = self._changed.set
         self._mode = None  # this session's `all` set: None (off), "shadow" (E12) or "real"
         self._history = None  # stored 4.1 events, newest first; None = read again
         self._failed = set()  # (state part, error type) already logged once
@@ -619,8 +622,12 @@ class Discovery:
                     last_out = loop.time()
                 await w.drain()
                 try:
-                    pkt = await conn.recv(TICK)
+                    pkt = await conn.recv(TICK, self._changed)
                 except TimeoutError:
+                    continue
+                if pkt is None:  # woken by the robot: values that arrive together go out together
+                    await asyncio.sleep(GATHER)
+                    self._changed.clear()
                     continue
                 if isinstance(pkt, m.Publish) and pkt.topic in presses and not pkt.retain and pkt.payload == b"press":
                     self._spawn(self._press(presses[pkt.topic]))  # a retained "press" is stale and ignored
@@ -716,9 +723,24 @@ class _Conn:
         # RULES §3: retained. inferred: QoS 0; every value is republished after a reconnect anyway
         self.writer.write(m.build_publish(topic, payload, 0, None, retain=True))
 
-    async def recv(self, timeout):
+    async def recv(self, timeout, wake=None):
+        """The next packet, or None once the event `wake` is set."""
         while not self.queue:
-            data = await asyncio.wait_for(self.reader.read(65536), timeout)
+            if wake is None:
+                data = await asyncio.wait_for(self.reader.read(65536), timeout)
+            else:
+                read, woken = asyncio.ensure_future(self.reader.read(65536)), asyncio.ensure_future(wake.wait())
+                try:
+                    await asyncio.wait((read, woken), timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    woken.cancel()
+                    if not read.done():
+                        read.cancel()  # StreamReader.read takes nothing from its buffer when cancelled
+                if not read.done():
+                    if wake.is_set():
+                        return None
+                    raise TimeoutError
+                data = read.result()
             if not data:
                 raise EOFError("HA MQTT broker closed the connection")
             packets, self.buf = m.parse(self.buf + data)
