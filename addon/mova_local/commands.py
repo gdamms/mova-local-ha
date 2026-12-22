@@ -9,6 +9,7 @@ import collections
 import json
 import logging
 import math
+import time
 from random import randrange
 
 from . import entities as ent
@@ -41,7 +42,7 @@ CLEAN_PERIOD, MAP_PERIOD, STEP_PERIOD = 5.0, 3.0, 0.2  # §7.6
 WATCHDOG = 2.5  # §7.7: a 0/0 step this long after the last non-zero one
 AUDIO_GAP = 30.0  # §2.3: audio "true" on the first step after this many seconds without one
 WATER_LEVEL = {"slightly_dry": 1, "moist": 2, "wet": 3}  # §2.3: the humidity select's level, 1..3
-PAYLOAD_MAX = 4096
+PAYLOAD_MAX = 32768  # a map edit (vacuum_card.py) holds whole lists
 FRESH = ((4, 25), (4, 1), (4, 7), (4, 17))  # read right before routing stop and pause: station, status, task
 FRESH_TIMEOUT = 2.0  # a stop is never held longer than this; a failed read sends the plain call
 ORDER_WAIT = FRESH_TIMEOUT + 0.5  # an immediate command waits at most this for the one before it to go out
@@ -260,6 +261,7 @@ class Commands:
         if why:
             log.info("clean_segment refused: %s", why)
             return
+        self.last_repeats = (time.time(), repeats)  # read by vacuum_card
         c = self.robot.cache
 
         def build():
