@@ -415,6 +415,10 @@ class SetupRoutes:
         if body:
             return 400, {"ok": False, "error": "send {}"}, {}
         token = _token()
+        if token is None and os.environ.get("MOVA_LOCAL_STANDALONE") == "1":  # plain Docker: its restart policy starts us again
+            asyncio.get_running_loop().call_later(RESTART_DELAY, os.kill, os.getpid(), signal.SIGTERM)
+            log.info("restart requested from the setup page")
+            return 200, {"ok": True, "restarting": True}, {}
         if token is None:
             return 503, {"ok": False, "error": "no Supervisor token: restart the add-on from its page"}, {}
 

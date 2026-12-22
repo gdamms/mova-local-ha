@@ -78,3 +78,24 @@ def test_two_robots_keep_their_own_options():
         assert st.MODEL == L50
     finally:
         st.Settings()
+
+
+def test_restart_in_plain_docker(monkeypatch):
+    """Without a Supervisor the process ends itself, and the container's restart policy starts it again."""
+    import asyncio
+    import signal
+
+    from mova_local import __main__ as main
+    sent = []
+    monkeypatch.setattr(main, "RESTART_DELAY", 0)
+    monkeypatch.setattr(main, "_token", lambda: None)
+    monkeypatch.setattr(main.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+
+    async def ask():
+        status = (await main.SetupRoutes(None)._restart(None, None, {}))[0]
+        await asyncio.sleep(0.01)
+        return status
+    monkeypatch.delenv("MOVA_LOCAL_STANDALONE", raising=False)
+    assert (asyncio.run(ask()), sent) == (503, [])
+    monkeypatch.setenv("MOVA_LOCAL_STANDALONE", "1")
+    assert (asyncio.run(ask()), sent) == (200, [(main.os.getpid(), signal.SIGTERM)])
