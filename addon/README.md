@@ -66,6 +66,8 @@ A Dreame r9419h was also seen asking `114.114.114.114` directly when the router 
 
 Leave the port options at their defaults.
 
+The switch `cloud_relay` (an entity, off by default) lets the vendor's app work beside Home Assistant. The robot stays connected to this add-on, and the add-on connects to the vendor's cloud in its name. While it is on, the robot's state, cleaning history and maps go to the vendor; photos, the PIN and keys do not. Only a closed list of orders is accepted back, and firmware updates are refused. This host must be able to reach the vendor's servers. Tested on one robot, a Dreame L50 Pro Ultra (EU).
+
 ## The add-on's pages
 
 Open Web UI on the add-on shows the setup page. It checks the certificate, ports, DNS names, the MQTT broker, the robot and real-time video, and says what to fix. From there, the map page shows the live map and the saved maps, and handles room names, no-go zones, cleaning order, undo, map backups and (with `map_destructive` on) the edits that replace a map. With `camera_pin_change` on, the setup page also changes the camera PIN.

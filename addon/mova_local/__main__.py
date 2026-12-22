@@ -38,7 +38,7 @@ from types import SimpleNamespace
 from . import cloud_api, config, dnsd, extras, hass_ws, httpd, hub, mapdata, mapvault, preflight, provider, say
 from . import album, cruise, gallery, mapedit, onboard, photo_export, rooms, settings, shortcuts, station, tasks, teasepet
 from . import mqtt_codec as m
-from . import takephoto, uploads, vacuum_card, voices, web
+from . import cloud_relay, takephoto, uploads, vacuum_card, voices, web
 from .ui import map as map_page
 from .ui import setup as setup_page
 from .broker import Broker, tls_context
@@ -47,7 +47,7 @@ from .commands import MAP_EDIT, MAP_PERIOD, MAP_REQUEST, REQUEST_MAP, RateLimite
 from .discovery import BASE, Discovery, slug
 from .forward import Forward
 from .guard import DEBUG, Guard
-from .robot import Robot
+from .robot import CORE as ROBOT_CORE, Robot
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -641,6 +641,8 @@ async def start(cfg, root, host=None):
         cruise.Cruise(sel),
         FillLight(camera),  # PLAN3: fill light (10001/3), tease-pet sounds (7/2)
         teasepet.TeasePet(),
+        relay := cloud_relay.CloudRelay(broker, robot, store, f"{cfg.robot_shard}.mt.{cfg.region}.{cfg.api_domain}",
+                                        cfg.vendor_broker_port, ROBOT_CORE, cfg.device_uid),
     ]
     card = None
     if cfg.external_app:
@@ -679,6 +681,7 @@ async def start(cfg, root, host=None):
             app.api_server = await cloud_api.serve(where["api"], cfg.api_port, app.api, tls)
             app.held.add((cfg.api_port, "tcp"))
         app.uploads_handler = uploads.Uploads(store, cfg.device_ip, vault=vault, on_frame=take_frame)
+        app.uploads_handler.on_stored = relay.on_stored
         app.uploads_router = uploads.Router(app.uploads_handler)
         for x in app.extra:  # before the port opens, so no extra robot's upload reaches the first robot's handler
             app.uploads_router.add(x.uploads_handler)
@@ -697,6 +700,7 @@ async def start(cfg, root, host=None):
     app.extras.live = lambda: getattr(getattr(app, "forward", None), "live", None)  # mop again, robot docked
     if card is not None:
         card.extras = app.extras
+    app.relay = relay
     app.say = say.Say(camera)
 
     if cfg.photo_export and not setup_mode:
@@ -756,6 +760,7 @@ async def stop(app):
         await app.discovery.stop()
     else:
         await app.ctx.commands.stop()
+    await app.relay.stop()
     for task in list(app.tasks):
         task.cancel()
     await asyncio.gather(*app.tasks, return_exceptions=True)

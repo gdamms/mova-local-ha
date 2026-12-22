@@ -96,7 +96,7 @@ class _Slot:
         self.device_ip = device_ip
         self.learn_did = learn_did
         self.session = None  # the current device_<DID> session
-        self.publish_cbs, self.state_cbs, self.peer_cbs = [], [], []
+        self.publish_cbs, self.state_cbs, self.peer_cbs, self.login_cbs = [], [], [], []
         self.peer_reported = False
 
 
@@ -138,6 +138,10 @@ class Broker:
     def on_robot_peer(self, cb):
         """cb(peer IP) once, at the first accepted robot CONNECT of this broker (PHASE2 D1: offer to pin device_ip)."""
         self._peer_cbs.append(cb)
+
+    def on_robot_login(self, cb):
+        """cb(username, password) at each accepted robot CONNECT, before its state callbacks (cloud_relay.py). Never log them."""
+        self._slots[0].login_cbs.append(cb)
 
     def peer_counters(self):
         """{peer IP: {"tcp_accepted": n, "tls_failed": n}}: no connection, TLS refused, or connected (D2 step 3)."""
@@ -340,6 +344,8 @@ class Broker:
         if slot is not None:
             slot.session = s
             log.info("robot online")
+            for cb in slot.login_cbs:
+                cb(pkt.username, pkt.password)
             self._notify(slot, True)
             if not slot.peer_reported:
                 slot.peer_reported = True
