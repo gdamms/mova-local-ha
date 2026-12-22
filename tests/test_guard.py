@@ -1580,3 +1580,15 @@ def test_r22_after_the_proof_the_canary_name_needs_the_index_like_any_file(cguar
     cguard.store.prove_pwd()
     denied(cguard, "action", upload(CANARY, aobj(), ALBUM_PWD), INTERNAL, "R22")  # not listed in a conf.json
     cguard.check("action", upload(INDEX, aobj("json"), ALBUM_PWD), INTERNAL)
+
+
+def test_r3_a_keyed_photo_with_a_pwd_is_once_per_photo(guard, tmp_path):
+    name = "/data/record/ai_image/4.jpg"
+    guard.check("action", upload(name, "aiimg_4-11.jpg", ALBUM_PWD), INTERNAL)
+    guard.check("action", upload(name, "aiimg_4-12.jpg", ALBUM_PWD), INTERNAL)
+    for again in (upload(name, "aiimg_4-11.jpg", ALBUM_PWD), upload(name, "aiimg_4-13.jpg", "x")):
+        with pytest.raises(Denied):
+            guard.check("action", again, INTERNAL)
+    guard.check("action", upload(name, "aiimg_4-13.jpg"), INTERNAL)  # no pwd: the plain name, once ever
+    with pytest.raises(Denied):
+        guard.check("action", upload(name, "aiimg_4-14.jpg"), INTERNAL)
