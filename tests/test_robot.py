@@ -536,3 +536,11 @@ def test_l10_ultra_error_items_without_a_piid_mark_28_1_absent(tls_files, tmp_pa
         assert robot.cache[(4, 23)][0] == 196611 and not entities.absent(robot.cache, (4, 23))
         assert (28, 1) not in robot.cache and (28, 46) not in robot.cache
     with_robot(tls_files, tmp_path, body)
+
+
+def test_changed_is_called_for_new_values_only(tmp_path):
+    robot, calls = Robot(Broker(DID), Guard(Store(tmp_path)), CFG), []
+    robot.changed = lambda: calls.append(1)
+    for value, n in ((1, 1), (1, 1), (2, 2)):
+        robot._cache_items([{"siid": 2, "piid": 1, "value": value}], need_code=False)
+        assert len(calls) == n

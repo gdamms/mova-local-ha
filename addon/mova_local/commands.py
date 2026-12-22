@@ -19,6 +19,7 @@ from .tables import ACTIONS
 
 log = logging.getLogger(__name__)
 
+QUICK_DELAY = 0.3  # s: the written property alone is read this soon; the REFRESH_DELAY read still follows
 REFRESH_DELAY = 2.0  # §4.1: one read of the state properties and the written one, 2 s after a command
 REFRESH = ((2, 1), (3, 2), (4, 1), (4, 7), (4, 25))
 PER_TOPIC = 1.0  # §7.6: one per second per topic
@@ -456,7 +457,16 @@ class Commands:
             log.info("%s sent", what)
         if written == REMOTE:
             return None  # no read-back of remote steps
+        if written is not None:
+            self._spawn(self._read_soon(written))
         self._read_later([] if written is None else [written])
+
+    async def _read_soon(self, written):
+        await asyncio.sleep(QUICK_DELAY)
+        try:
+            await self.robot.get_properties([written])
+        except ERRORS as e:
+            log.info("quick read-back failed: %s", type(e).__name__)
 
     def _read_later(self, written):
         """§4.1: the state properties and the written ones, read REFRESH_DELAY after the command."""
