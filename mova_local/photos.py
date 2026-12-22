@@ -39,9 +39,10 @@ _TAKE = threading.Lock()  # every Photos of the process (gallery's and photo_exp
 
 
 class Photos:
-    def __init__(self, robot, store, request=True, monotonic=time.monotonic, pwd=False):
+    def __init__(self, robot, store, request=True, monotonic=time.monotonic, pwd=False, keep=False):
         self.robot, self.store, self.request, self._mono = robot, store, request, monotonic
         self.pwd = pwd  # send a random pwd (the R22 canary) when openssl is there
+        self.keep = keep  # every request has a pwd, or is not sent: with an empty one the robot deletes its file
         self._lock = asyncio.Lock()  # inferred: one photo request at a time is enough
 
     def _take(self, cache, arrival):
@@ -104,36 +105,43 @@ class Photos:
             except OSError:
                 pass
 
-    async def get(self, filename):
-        """JPEG bytes for data/record/ai_image/<id>.jpg, or None (the caller answers 404)."""
+    async def get(self, filename, key=None, ask=True):
+        """JPEG bytes for data/record/ai_image/<id>.jpg, or None (the caller answers 404).
+        key (keep only): the robot's own number of this photo. It uses the same file names again at each clean, so the
+        photo is then cached and asked for once per name and key. ask=False: only what is here already."""
         # observed (live, fw 4.3.9): the integration sends the name with a leading slash
         m = FILENAME.fullmatch(filename.removeprefix("/")) if isinstance(filename, str) else None
         if m is None:
             log.info("photo name not accepted: %.80r", filename)
             return None
         filename = filename.removeprefix("/")
-        cache = self.store.resolve_upload(f"data/record/ai_image/{m[1]}.jpg")
-        arrival = self.store.resolve_upload(f"camera/aiimg_{m[1]}.jpg")  # /upload/camera/... (PROTOCOL §6)
+        name = f"{m[1]}-{key}" if key else m[1]
+        cache = self.store.resolve_upload(f"data/record/ai_image/{name}.jpg")
+        arrival = self.store.resolve_upload(f"camera/aiimg_{name}.jpg")  # /upload/camera/... (PROTOCOL §6)
         data = await asyncio.to_thread(self._take, cache, arrival)
-        if data is not None or not self.request:  # inferred: obstacle_photos off still serves what is on disk
+        if data is not None or not (self.request and ask):  # inferred: obstacle_photos off still serves what is on disk
             return data
         async with self._lock:
             start = self._mono()  # the full wait starts once this request holds the lock, not while it queues
             data = await asyncio.to_thread(self._take, cache, arrival)
             if data is not None:
                 return data
-            obj, pwd = f"aiimg_{m[1]}.jpg", ""
+            obj, pwd = f"aiimg_{name}.jpg", ""
+            asked = f"{filename}#{obj}" if key else filename  # as the guard writes it
             # before any pwd: asked before (R3), or a pwd request of this photo still in flight: only its upload
-            if self.store.ledger_has(filename) or self.store.upload_pwd(obj) is not None:
+            if self.store.ledger_has(asked) or self.store.upload_pwd(obj) is not None:
                 log.info("photo asked for before; only its upload can still come")
                 return None
-            if self._canary():
+            if self.keep or self._canary():
                 try:
                     new = secrets.token_hex(16)
                     if self.store.upload_pwd_set(obj, new, "/" + filename):  # on disk before the send
                         pwd = new
                 except OSError:
                     log.info("photo pwd not recorded; fetched without one")
+            if self.keep and not (pwd and cipher.openssl_path()):
+                self._forget(obj, pwd)
+                return None
             value = json.dumps({"name": "/" + filename, "object": obj, "pwd": pwd}, separators=(",", ":"))
             try:
                 result = await self.robot.call("action", {"siid": 4, "aiid": 6, "in": [{"piid": 10, "value": value}]},
@@ -146,7 +154,7 @@ class Photos:
                 # the pwd stays when the publish may have reached the robot (the guard ledgered it): its upload
                 # can still come and is picked up by the late-arrival check on the next call. Not in the ledger:
                 # robot.call stopped before the guard (offline), nothing left
-                if not self.store.ledger_has(filename):
+                if not self.store.ledger_has(asked):
                     self._forget(obj, pwd)
                 log.info("photo request failed")
                 return None

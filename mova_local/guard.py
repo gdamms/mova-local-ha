@@ -86,6 +86,7 @@ KEY_PERIOD, KEY_TOTAL = 86400.0, 3  # 14/1 at most once a day, 3 times in all
 KEY_EXCHANGE, KEY_PIID = (14, 1), 5
 PUBLIC_KEY = re.compile(r"[A-Za-z0-9+/]{200,2000}={0,2}")
 OBJECT = re.compile(r"(?!\.)[A-Za-z0-9_.-]{1,128}")
+KEYED_PHOTO = re.compile(r"aiimg_[0-9]{1,6}-[0-9]{1,20}\.jpg")  # photos.py: file number and the robot's key of the photo
 ISSUE_TTL = 120.0  # seconds an issued clip/photo name stays valid
 DID = re.compile(r"-?[0-9]{1,20}")  # a DID can be negative (issue #1)
 TX_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -525,7 +526,9 @@ class Guard:
         _deny_unless(photo or issued, "R2", "file not on the upload allowlist")
         canonical = json.dumps(_canon(body, UPLOAD_KEYS), separators=(",", ":"))
         try:
-            fresh = self.store.ledger_add(name)
+            # the robot reuses its photo names at each clean, and keeps a file fetched with a pwd: once per photo then
+            keyed = photo and pwd and KEYED_PHOTO.fullmatch(body["object"])
+            fresh = self.store.ledger_add(f"{name}#{body['object']}" if keyed else name)
         except (OSError, ValueError):
             raise Denied("R3", "ledger unavailable") from None
         _deny_unless(fresh, "R3", "file already requested once")
