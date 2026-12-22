@@ -723,3 +723,14 @@ def test_dnd_delete_and_time_zone_pass_the_real_guard(tmp_path):
     guard = Guard(Store(tmp_path))
     guard.check("action", {"did": DID, "siid": 5, "aiid": 1, "in": [{"piid": 4, "value": "3"}]}, INTERNAL)
     guard.check("miIO.config_tz", {"tz": "Europe/Paris"}, INTERNAL)
+
+
+def test_wetness_level_while_a_task_runs():
+    from mova_local import entities as ent
+    c = cache({**BASE, (28, 1): 16})
+    running = {**c, **cache({(4, 7): 1})}
+    assert ent.task_open(running) and not ent.select_available(running, "mop_pad_humidity")
+    assert st.available(c, "wetness_level") and st.available(running, "wetness_level")
+    assert st.plan(running, "wetness_level", b"20")
+    assert not st.available({**running, **cache({(4, 23): GROUP | 2})}, "wetness_level")  # it only vacuums
+    assert not st.available({**running, **cache({(4, 50): a50(SmartHost=1)})}, "wetness_level")

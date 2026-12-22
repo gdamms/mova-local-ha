@@ -523,15 +523,15 @@ def select(c, suffix, model=None):
     return key, value
 
 
-def select_available(c, suffix):
-    """§5.4 extra availability (all must hold)."""
+def select_available(c, suffix, humidity=False):
+    """§5.4 extra availability (all must hold). humidity: mop_temperature's rules without its own property."""
     smart = auto_switch(c, SMART_HOST)
     if suffix == "cleangenius":  # fails closed: its own setting and the task state must be known (audit 5)
         return smart is not None and num(c, (4, 7)) is not None and not task_open(c)
     if suffix in ("suction_level", "mop_pad_humidity", "mop_temperature") and (
             smart is None or raw(c, (4, 26)) is None or mode(c) is None
             or (suffix == "mop_pad_humidity" and num(c, (4, 7)) is None)
-            or (suffix == "mop_temperature" and num(c, (28, 46)) is None)):
+            or (suffix == "mop_temperature" and not humidity and num(c, (28, 46)) is None)):
         return False  # fails closed on an unknown gate input (audit 5); 28.46: a model may never send it (#3)
     if genius(c) or custom(c):
         return False
