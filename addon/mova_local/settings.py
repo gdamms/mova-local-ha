@@ -178,6 +178,15 @@ AUTO_SELECTS = {"mop_extend_frequency": ("Mop Extend Frequency", "ExtrFreq", {"s
                 "video_prompt_level": ("Video Prompt Level", "MonitorPromptLevel", {"weak": 0, "strong": 1, "quiet": 2}),
                 # tables.MoppingType [T select.py:321-329]; not built when 4.50 also lists CleanRoute (exists)
                 "mopping_type": ("Mopping Type", "CleanType", {"daily": 0, "accurate": 1, "deep": 2})}
+# tables.SecondCleaning. Off reads back as 0 or as minus the last level (seen on r9445a: 2, then 0 written -> -2)
+SECOND_CLEANING = {"off": 0, "deep_cleaning": 1, "all_modes": 2}
+AUTO_SELECTS["auto_recleaning"] = ("Auto Recleaning", "SmartAutoMop", SECOND_CLEANING)
+AUTO_SELECTS["auto_rewashing"] = ("Auto Rewashing", "SmartAutoWash", SECOND_CLEANING)
+# Per-model option tables. Dreame L50 Pro Ultra: tables.AutoEmptyMode (2 = high) and no 1 h drying, as in the vendor app
+MODEL_SELECTS = {"dreame.vacuum.r9445a": {
+    "auto_empty_mode": {"off": 0, "standard": 1, "high_frequency": 2, "low_frequency": 3},
+    "drying_time": {"2h": 2, "3h": 3, "4h": 4}}}
+MODEL = ""  # the robot being worked on: each Settings sets its own before it uses the tables (docs/MULTI-ROBOT.md)
 BACKWASH = "BackWashType"
 FREQUENCY = {"by_area": 1, "by_time": 2, "by_room": 3, "intelligent": 4}  # tables.SelfCleanFrequency
 SUPER_WASH = "SuperWash"
@@ -298,6 +307,8 @@ def languages(c):
 def table(c, suffix):
     """{option: value} of a PLAIN_SELECTS row on this robot (None = carpet ignore, which writes 4.33)."""
     options = PLAIN_SELECTS[suffix][2]
+    if suffix in MODEL_SELECTS.get(MODEL, ()):
+        return MODEL_SELECTS[MODEL][suffix]
     if suffix == "voice_assistant_language":
         return languages(c)
     if suffix == "auto_empty_mode":
@@ -405,6 +416,8 @@ def state(c, suffix):
     if suffix in AUTO_SELECTS:
         _, key, options = AUTO_SELECTS[suffix]
         v = ent.auto_switch(c, key)
+        if options is SECOND_CLEANING and v is not None and v < 0:
+            return "off", v
         return {n: k for k, n in options.items()}.get(v), v
     if suffix == "self_clean_frequency":
         return self_clean_frequency(c), ent.auto_switch(c, BACKWASH)
@@ -711,7 +724,9 @@ class Settings:
     name = "settings"
     send_commands = {}
 
-    def __init__(self):
+    def __init__(self, model=""):
+        self.model = model
+        self._use_model()
         self.routes = {("GET", "/api/settings/dnd"): (self._dnd_get, "ha"),
                        ("POST", "/api/settings/dnd"): (self._dnd_post, "ha"),
                        ("POST", "/api/settings/time_zone"): (self._time_zone, "ha")}
@@ -722,13 +737,19 @@ class Settings:
                          for suffix, component in ENTITIES.items()}
         self.previous = {}  # last non-zero self-clean value per frequency, as Tasshack keeps it [T device.py:1055-1062]
 
+    def _use_model(self):
+        global MODEL
+        MODEL = self.model
+
     def configs(self, ctx):
         c = ctx.cache
         for suffix, component in ENTITIES.items():
+            self._use_model()  # in the loop: another robot's turn may come between two yields
             if exists(c, suffix):
                 yield component, suffix, config(c, suffix)
 
     def states(self, ctx):
+        self._use_model()
         c, out = ctx.cache, {}
         freq, scv = self_clean_frequency(c), self_clean_value(c)
         if freq in ("by_time", "by_area") and scv:
@@ -742,6 +763,7 @@ class Settings:
     async def _command(self, suffix, ctx, payload):
         if suffix in FRESH and exists(ctx.cache, suffix):
             await ctx.call("get_properties", [{"siid": s, "piid": p} for s, p in FRESH[suffix]])
+        self._use_model()
         for params in plan(ctx.cache, suffix, payload, self.previous) or ():
             key = _key(suffix, params)
             await ctx.call("set_properties", params, key=key, period=DND_PERIOD if key == DND_KEY else 1.0)

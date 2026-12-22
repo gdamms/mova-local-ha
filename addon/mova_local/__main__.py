@@ -530,7 +530,7 @@ def _extra_robot(app, cfg, store, setup_mode):
     providers = [
         tasks.Tasks(),
         station.Station(robot, store),
-        settings.Settings(),
+        settings.Settings(cfg.device_model),
         robot_gallery := gallery.Gallery(store, forward.saved_map_file, cfg.obstacle_photos),
         rooms.Rooms(store, sel, model),
         edit,
@@ -629,7 +629,7 @@ async def start(cfg, root, host=None):
     providers = [
         tasks.Tasks(),
         station.Station(robot, store),  # before settings: on a shared suffix the first provider wins (provider.py)
-        settings.Settings(),
+        settings.Settings(cfg.device_model),
         app_gallery := gallery.Gallery(store, forward.saved_map_file, cfg.obstacle_photos),
         rooms.Rooms(store, sel, functools.partial(rooms.selected_model, forward.saved_map_file)),  # nsm: map id, /9
         edit,

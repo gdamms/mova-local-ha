@@ -36,7 +36,7 @@ GROUP = 0x00031E00
 BASE = {(4, 50): a50(SmartHost=0, CleanRoute=1), (4, 26): 0, (4, 7): 0, (4, 23): GROUP}
 FULL = {
     **{st.PROPERTIES[s]: 0 for s in st.PLAIN_SWITCHES}, (4, 34): 1,
-    (4, 50): a50(SmartHost=0, BackWashType=1, ExtrFreq=7, SuperWash=0, MonitorPromptLevel=0, CleanType=1,
+    (4, 50): a50(SmartHost=0, BackWashType=1, ExtrFreq=7, SuperWash=0, MonitorPromptLevel=0, CleanType=1, SmartAutoMop=0, SmartAutoWash=0,
                  **{v[1]: v[3] for v in st.AUTO_SWITCHES.values()}),
     (4, 22): 2, (4, 26): 0, (4, 7): 0, (4, 23): GROUP,
     (5, 4): dumps([task(1)]), (3, 3): dumps({"enable": False, "startTime": "23:00", "endTime": "06:00"}),
