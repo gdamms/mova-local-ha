@@ -432,8 +432,8 @@ def available(c, suffix):
         return ent.raw(c, AUTO_EMPTY) == HIGH_FREQUENCY
     if suffix == "mopping_type":  # not while a task runs, as in the integration [T dreame/types.py:2157-2158]
         return not ent.task_open(c)
-    if suffix == "wetness_level":  # same property and rules as the built-in mop_pad_humidity select (ENTITIES §5.4)
-        return ent.select_available(c, "mop_pad_humidity")
+    if suffix == "wetness_level":  # the rules of the mop_pad_humidity select (ENTITIES §5.4), but also while a task runs
+        return ent.select_available(c, "mop_temperature", humidity=True)
     if suffix in ("self_clean_area", "self_clean_time"):
         freq = self_clean_frequency(c)
         if suffix == "self_clean_area":  # [T dreame/device.py:4137-4142], by_room left out [inferred]
