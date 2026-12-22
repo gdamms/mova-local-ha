@@ -29,6 +29,7 @@ Sources: Tasshack dreame-vacuum v2.0.3 (MIT), cited per row as [T file:line].
 """
 import asyncio
 import logging
+import time
 import math
 
 from . import entities as ent
@@ -210,6 +211,9 @@ def _counters(items, left, hours):
     return tuple(v if type(v) is int else None for v in (got.get(left), got.get(hours)))
 
 
+BASE_STARTS = 60.0  # s [inferred]: a base cleaning that was accepted has begun by then
+
+
 class Station:
     name = "station"
     poll = tuple(dict.fromkeys((
@@ -225,6 +229,7 @@ class Station:
         self._store = store  # keeps the parts ever seen above 0 across restarts (maintenance_items)
         self._tracked = store.tracked_parts() if store is not None else set()
         self._saved = set(self._tracked)  # what the store holds; a failed write is tried again next round
+        self._was = None  # last 4.25
         self._pressed = {}  # reset part -> loop time of the last press that went to the robot
         self.commands = {f"button/{s}": self._handler(getattr(self, f"_{s}")) for s in STATION_BUTTONS}
         self.commands.update({f"button/reset_{part}": self._handler(self._reset, part) for part in RESETS})
@@ -258,6 +263,8 @@ class Station:
         if ent.num(c, (4, 2)) is not None:
             yield "sensor", "mapping_time", {"name": "Mapping Time", "icon": "mdi:map-clock",
                                              "unit_of_measurement": "min", "device_class": "duration"}
+        if ent.num(c, (4, 25)) is not None:
+            yield "sensor", "washing_what", {"name": "Washing What", "entity_category": "diagnostic"}
         if isinstance(getattr(self._robot, "firmware", None), str):
             yield "sensor", "firmware_version", {"name": "Firmware Version", "icon": "mdi:chip",
                                                  "entity_category": "diagnostic"}
@@ -296,6 +303,7 @@ class Station:
                                        dust_bag_drying(c))
         mapping = ent.num(c, (4, 2))
         out["mapping_time"] = (None if mapping is None else str(mapping), None, fast_mapping(c))
+        out["washing_what"] = (self._job(c), None, True)
         firmware = getattr(self._robot, "firmware", None)
         out["firmware_version"] = (firmware if isinstance(firmware, str) else None, None, True)
         status = ent.charging_status(c)  # charging below the full level [T dreame/device.py:9489-9494]
@@ -349,7 +357,22 @@ class Station:
         if not station_cleaning_available(ctx.cache):
             log.info("base_station_cleaning refused: not available")
             return
-        await self._wash(ctx, "base_station_cleaning", "5,1")
+        if await self._wash(ctx, "base_station_cleaning", "5,1") in (0, None):
+            self._robot.base_cleaning = time.monotonic()  # the robot calls it "washing", as it does for its mops
+
+    def _job(self, c):
+        """What is being washed: "station", "mops" or "none". A pause does not end it."""
+        now = ent.num(c, (4, 25))
+        if now != self._was:
+            if now == 4:  # why it stopped is only seen at that moment
+                log.info("washing paused: %s", " ".join(f"{s}/{p}={ent.num(c, (s, p))}" for s, p in
+                                                        ((2, 1), (2, 2), (4, 1), (4, 7), (4, 41), (27, 1), (27, 2), (27, 4))))
+            self._was = now
+        busy = ent.washing(c) or ent.washing_paused(c)
+        base = getattr(self._robot, "base_cleaning", None)  # when the last one was asked for, here or in cloud_relay.py
+        if base is not None and not busy and time.monotonic() - base > BASE_STARTS:
+            self._robot.base_cleaning = base = None
+        return "none" if not busy else "mops" if base is None else "station"
 
     async def _clear_warning(self, ctx):  # [T dreame/device.py:5866-5940]; legacy_warnings models not ported
         c = ctx.cache

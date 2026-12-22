@@ -206,6 +206,22 @@ def test_base_station_cleaning_value_and_gates():
     run(go())
 
 
+def test_what_is_being_washed(monkeypatch):
+    async def go():
+        robot, provider, ctx = make(dict(DOCKED))
+
+        def job(value):
+            robot.cache[(4, 25)] = (value, 0)
+            return provider.states(ctx)["washing_what"][0]
+        assert (job(0), job(1), job(4), job(0)) == ("none", "mops", "mops", "none")
+        await press(provider, ctx, "base_station_cleaning")
+        assert (job(0), job(1), job(4), job(1)) == ("none", "station", "station", "station")
+        monkeypatch.setattr(station, "BASE_STARTS", -1)
+        assert (job(0), job(1)) == ("none", "mops")
+        await ctx.commands.stop()
+    run(go())
+
+
 def test_water_tank_draining_needs_auto_refill():
     async def go():
         robot, provider, ctx = make({**DOCKED, (4, 60): 0})

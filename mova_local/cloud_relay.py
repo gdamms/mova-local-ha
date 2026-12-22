@@ -644,6 +644,8 @@ class CloudRelay:
             return self._reply(rid, refusal(method, params, self.broker.did))
         self.done += 1
         log.info("cloud relay: %s carried out", kind)
+        if method == "action" and (params["siid"], params["aiid"]) == A["start_washing"] and params["in"][0]["value"] == "5,1":
+            self.robot.base_cleaning = time.monotonic()  # see station.py
         self._reply(rid, result)
         if method == "set_properties":  # so that Home Assistant shows it at once
             await asyncio.sleep(READ_BACK)
