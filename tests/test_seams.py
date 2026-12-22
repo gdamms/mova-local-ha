@@ -200,7 +200,8 @@ def test_restart_keeps_provider_entities_until_the_first_full_read(tls_files, tm
             await push(s.c, (CHILD_LOCK, 1))
             s.app.robot.polled = True  # the first full read is done
             await s.ha.until(lambda: stale in {p.topic for p in s.ha.pubs if p.retain and not p.payload})
-            assert CONFIG in s.ha.retained and CONFIG not in {p.topic for p in s.ha.pubs if p.retain and not p.payload}
+            await s.ha.until(lambda: CONFIG in s.ha.retained)  # sent right after the emptied ones
+            assert CONFIG not in {p.topic for p in s.ha.pubs if p.retain and not p.payload}
     run(go())
 
 
