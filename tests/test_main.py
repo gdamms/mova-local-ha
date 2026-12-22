@@ -6,6 +6,7 @@ import signal
 import ssl
 from types import SimpleNamespace
 
+from mova_local import cloud_relay
 from mova_local import __main__ as entry
 from mova_local import vacuum_card
 
@@ -312,7 +313,7 @@ def test_startup_smoke_every_provider_route_and_suffix(tls_files, tmp_path, fake
             assert kinds == [tasks.Tasks, station.Station, settings.Settings, gallery.Gallery, rooms.Rooms,
                              mapedit.MapEdit, onboard.Onboard, entry.SetupRoutes, setup_page.SetupPage,
                              map_page.MapPage, shortcuts.Shortcuts, cruise.Cruise, extras.Schedules, camera.FillLight,
-                             teasepet.TeasePet, takephoto.TakePhoto]
+                             teasepet.TeasePet, cloud_relay.CloudRelay, takephoto.TakePhoto]
             edit, page = app.ctx.providers[5], app.ctx.providers[9]
             assert page._destructive() is edit.destructive_enabled is False and page._live_frame() is None
             assert app.robot.providers == app.ctx.providers and app.discovery.ctx is app.ctx

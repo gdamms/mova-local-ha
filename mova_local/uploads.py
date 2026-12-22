@@ -25,6 +25,7 @@ class Uploads:
         self.store = store
         self.device_ip = device_ip
         self.vault = vault
+        self.on_stored = None  # called with (prefix, object name, path) of every stored upload of the robot
         self.on_frame = on_frame  # called with the I-frame of a live map upload (/0, /1), see _live_frame
         self._warned = self._voice_warned = False
 
@@ -71,6 +72,8 @@ class Uploads:
                 await asyncio.to_thread(self.vault.on_upload, prefix, req.path[len(prefix):], target)
             except Exception as e:  # the robot's upload is stored; a vault problem must not fail it
                 log.warning("map vault copy failed: %s", type(e).__name__)
+        if self.on_stored is not None and self.device_ip:
+            self.on_stored(prefix, req.path[len(prefix):], target)
         if self.on_frame is not None and self.device_ip:  # as the vault: only the robot may feed the live map
             frame = await asyncio.to_thread(_live_frame, req.path[len(prefix):], target)
             if frame is not None:

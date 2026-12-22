@@ -20,6 +20,22 @@ class ProtocolError(ValueError):
     pass
 
 
+class Secret:
+    """A password: printing, logging or comparing it never shows it (R6)."""
+    __slots__ = ("reveal",)
+
+    def __init__(self, value: bytes):
+        self.reveal = lambda: value
+
+    def __repr__(self):
+        return "***"
+
+    def __eq__(self, other):
+        return isinstance(other, Secret)
+
+    __hash__ = None
+
+
 @dataclass(frozen=True)
 class Connect:
     client_id: str
@@ -33,6 +49,7 @@ class Connect:
     protocol_name: str = "MQTT"
     protocol_level: int = 4
     has_password: bool = False
+    password: "Secret | None" = None  # for the cloud relay only (cloud_relay.py)
 
 
 @dataclass(frozen=True)
@@ -144,11 +161,10 @@ def _connect(r):
     if flags & 0x40 and not flags & 0x80:
         raise ProtocolError("password without username")
     username = r.text() if flags & 0x80 else None
-    if flags & 0x40:
-        r.binary()  # discard the password (R6)
+    password = Secret(bytes(r.binary())) if flags & 0x40 else None
     r.end()
     return Connect(client_id, username, keepalive, bool(flags & 0x02), will_topic, will_message,
-                   will_qos, will_retain, name, level, bool(flags & 0x40))
+                   will_qos, will_retain, name, level, bool(flags & 0x40), password)
 
 
 def _publish(flags, r):

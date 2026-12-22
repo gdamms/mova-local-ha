@@ -229,7 +229,6 @@ class Station:
         self._store = store  # keeps the parts ever seen above 0 across restarts (maintenance_items)
         self._tracked = store.tracked_parts() if store is not None else set()
         self._saved = set(self._tracked)  # what the store holds; a failed write is tried again next round
-        self._base_asked = None  # when this add-on last asked for a base cleaning
         self._pressed = {}  # reset part -> loop time of the last press that went to the robot
         self.commands = {f"button/{s}": self._handler(getattr(self, f"_{s}")) for s in STATION_BUTTONS}
         self.commands.update({f"button/reset_{part}": self._handler(self._reset, part) for part in RESETS})
@@ -363,15 +362,16 @@ class Station:
             log.info("base_station_cleaning refused: not available")
             return
         if await self._wash(ctx, "base_station_cleaning", "5,1") in (0, None):
-            self._base_asked = time.monotonic()  # the robot calls it "washing", as it does for its mops
+            self._robot.base_cleaning = time.monotonic()  # the robot calls it "washing", as it does for its mops
 
     def _job(self, c):
         """What is being washed: "station", "mops" or "none". A pause does not end it. Only a base cleaning asked for
         here is known: one started on the robot or in the vendor app reads "mops"."""
         busy = ent.washing(c) or ent.washing_paused(c)
-        if self._base_asked is not None and not busy and time.monotonic() - self._base_asked > BASE_STARTS:
-            self._base_asked = None
-        return "none" if not busy else "mops" if self._base_asked is None else "station"
+        base = getattr(self._robot, "base_cleaning", None)  # when the last one was asked for, here or in cloud_relay.py
+        if base is not None and not busy and time.monotonic() - base > BASE_STARTS:
+            self._robot.base_cleaning = base = None
+        return "none" if not busy else "mops" if base is None else "station"
 
     async def _clear_warning(self, ctx):  # [T dreame/device.py:5866-5940]; legacy_warnings models not ported
         c = ctx.cache
