@@ -84,6 +84,7 @@ from . import camera, guard, preflight
 from .config import Config
 from .entities import task_open
 from .extras import DOCKED
+from .tables import State
 from .broker import RobotOffline
 from .robot import RobotError
 
@@ -104,8 +105,8 @@ PK_LEN, DN_BYTES, SECRET_BYTES = 10, 6, 16  # D4 step 3; secret 16 bytes = the s
 # VIDEO §5.2 step 1 [unverified, Q4]: action 10001/5 reads the licence; the reply's out item piid 1151 holds it.
 # The input mirrors the other 10001 actions (a JSON string with a session, VIDEO §2) [inferred].
 LICENCE_SIID, LICENCE_AIID, LICENCE_PIID = 10001, 5, 1151
-STATE, TASK_STATUS = (2, 1), (4, 7)
-IDLE_READ = (STATE, TASK_STATUS, (4, 17), (4, 1))  # what entities.task_open reads
+STATE, TASK_STATUS, CHARGING = (2, 1), (4, 7), (3, 2)
+IDLE_READ = (STATE, TASK_STATUS, (4, 17), (4, 1), CHARGING)  # what entities.task_open reads, and the dock's charge
 PUSH_WAIT = 4.0  # vendor_lic never answers (PROTOCOL §4.3): after this the push counts as sent
 PUSH_PERIOD = 30.0  # one licence push per 30 s
 VENDOR_READ = (10001, 11)  # {"vendor", "initStatus"}: the licence the robot's video service runs with
@@ -671,7 +672,10 @@ class Onboard:
         got = {(i.get("siid"), i.get("piid")): (i.get("value"),) for i in items or ()
                if isinstance(i, dict) and i.get("code") == 0}
         state, task = got.get(STATE, (None,))[0], got.get(TASK_STATUS, (None,))[0]
-        return type(state) is int and state in DOCKED and type(task) is int and not task_open(got)
+        charge = got.get(CHARGING, (None,))[0]
+        # waiting_for_task: also said on the dock, until the off-peak hours (entities.vacuum has the same rule)
+        docked = state in DOCKED or (state == State.WAITING_FOR_TASK and type(charge) is int and charge in (1, 3))
+        return type(state) is int and docked and type(task) is int and not task_open(got)
 
     async def _push(self, ctx, licence, kind):
         """vendor_lic with exactly these params; guard R4a checks them against the files byte for byte."""

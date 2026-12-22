@@ -39,10 +39,11 @@ def read_reply(licence, as_string=True):
 class FakeCtx:
     """ctx.call through the real guard with the INTERNAL origin; records the canonical params that would go out."""
 
-    def __init__(self, store, state=6, task=0, paused=0, read=None, push="reply", vendor="follow", cached=None):
+    def __init__(self, store, state=6, task=0, paused=0, read=None, push="reply", vendor="follow", cached=None, charge=1):
         self.guard = Guard(store)
         self.sent, self.raw = [], []
         self.state, self.task, self.paused, self.read, self.push = state, task, paused, read, push
+        self.charge = charge
         self.vendor, self.cached, self.pushed = vendor, cached, None  # vendor: 10001.11, "follow" = the last push
 
     def value(self, siid, piid):
@@ -56,7 +57,8 @@ class FakeCtx:
         if method == "get_properties":
             vendor = json.dumps({"vendor": self.pushed or "ali", "initStatus": 1}) if self.vendor == "follow" \
                 else self.vendor
-            values = {(2, 1): self.state, (4, 7): self.task, (4, 17): self.paused, onboard.VENDOR_READ: vendor}
+            values = {(2, 1): self.state, (4, 7): self.task, (4, 17): self.paused, (3, 2): self.charge,
+                      onboard.VENDOR_READ: vendor}
             return [{"siid": i["siid"], "piid": i["piid"], "code": 0, "value": values.get((i["siid"], i["piid"]), 0)}
                     for i in out]
         if method == "action":
@@ -399,7 +401,7 @@ def test_switch_pushes_the_stored_values_byte_for_byte(tmp_path):
         assert ctx.methods() == ["get_properties", "vendor_lic", "get_properties"]
         assert ctx.sent[2][1] == [{"siid": 10001, "piid": 11}]  # read back what the robot runs
         assert body["robot_vendor"] == "tx" and body["taken"] is True
-        assert {(i["siid"], i["piid"]) for i in ctx.sent[0][1]} == {(2, 1), (4, 7), (4, 17), (4, 1)}  # fresh read
+        assert {(i["siid"], i["piid"]) for i in ctx.sent[0][1]} == {(2, 1), (4, 7), (4, 17), (4, 1), (3, 2)}  # fresh read
         stored = json.dumps(lic, separators=(",", ":"))
         assert ctx.raw[1] == stored and json.dumps(ctx.sent[1][1], separators=(",", ":")) == stored
         assert setup_json(store)["licence_active"] == "generated"
@@ -676,4 +678,13 @@ def test_no_new_licence_while_the_robot_uses_the_generated_one(tmp_path):
         secret = setup_json(store)["tx_device_secret"]
         assert (await hit(ob, None, "POST", "/api/setup/licence/generate", {"replace": True}))[0] == 409
         assert setup_json(store)["tx_device_secret"] == secret
+    run(go())
+
+
+def test_waiting_for_task_counts_as_docked_only_on_the_dock(tmp_path):
+    async def go():
+        ob = setup(tmp_path)[1]
+        for charge, task, ok in ((1, 0, True), (3, 0, True), (2, 0, False), (1, 1, False)):
+            assert await ob._docked_idle(FakeCtx(ob.store, state=29, charge=charge, task=task)) is ok
+        assert not await ob._docked_idle(FakeCtx(ob.store, state=2))
     run(go())
