@@ -275,11 +275,11 @@ Each row exists only once the robot answered its property (PHASE2 §A). Writes a
 
 | Suffix | Component | Property | Options / range | Write |
 |---|---|---|---|---|
-| `auto_empty_mode` | select (changed) | 15.1 | `off`, `standard`, `intelligent`, `low_frequency`, `high_frequency` | `high_frequency` = 15.1 = 4, then 28.95 = 15 as a separate set, when the robot reports 28.95; without 28.95 it stays 5 (Tasshack drops 5 when 28.95 exists, device.py:814-819; the app never sends 5). On the Dreame L50 Pro Ultra (`dreame.vacuum.r9445a`) `high_frequency` = 2 and there is no `intelligent`, as in its app |
+| `auto_empty_mode` | select (changed) | 15.1 | `off`, `standard`, `intelligent`, `low_frequency`, `high_frequency` | `high_frequency` = 15.1 = 4, then 28.95 = 15 as a separate set, when the robot reports 28.95; without 28.95 it stays 5 (Tasshack drops 5 when 28.95 exists, device.py:814-819; the app never sends 5). On the Dreame L50 Pro Ultra (`dreame.vacuum.r9445a`) `high_frequency` = 2 and there is no `intelligent`, as in its app; 4 and 5, written by 0.3.20 and before, read `high_frequency` |
 | `auto_empty_area` | number (new) | 28.95 | 5..15 m² | 28.95; available only while `auto_empty_mode` is `high_frequency` (15.1 = 4): the robot answers code 0 to a write in another mode but keeps its value (live 06/12) |
 | `detergent_a` | switch (new) | 28.44 | | 28.44 = 1/0 |
 | `detergent_b`, `detergent_c` | select (new) | 28.45, 28.76 | `off`, `standard`, `high` (0..2) | Setting one non-zero first writes the other to 0 (own set) when it is non-zero. Nothing is written on read: the live robot reported both 1 at once (06/12), and both are shown as read |
-| `drying_time` | select (changed) | 4.40 | adds `4h`; no `1h` on `dreame.vacuum.r9445a`, as in its app | unchanged (28.27 = 0 with it while silent drying is on) |
+| `drying_time` | select (changed) | 4.40 | adds `4h`; no `1h` on `dreame.vacuum.r9445a`, as in its app (listed only while the robot reads 1) | unchanged (28.27 = 0 with it while silent drying is on) |
 | `intelligent_stain_cleaning` | switch (new) | 28.83 | | 28.83, then a second set of 4.22 value 8 to the same value. Unavailable while 4.22 value 2 is off |
 | `obstacle_crossing_mode` | select (new) | 28.38 | `hurdle` (0), `synchronized_dual_leg` (1) | 28.38 |
 | `carpet_cleaning` | select (changed) | 4.36, 4.33 | adds `ignore` when 4.33 is reported; reads `ignore` while 4.33 is not 1 | a mode: 4.33 = 1 (only when it is not 1) and 4.36 in one set; `ignore`: 4.33 = 0, or 3 when 4.12 = 1 |

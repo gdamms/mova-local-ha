@@ -3,37 +3,45 @@ import asyncio
 import json
 from types import SimpleNamespace
 
-import pytest
-
 from mova_local import entities as ent
 from mova_local import settings as st
 
 L50 = "dreame.vacuum.r9445a"
 
 
-@pytest.fixture
-def l50():
-    st.Settings(L50)
-    yield
-    st.Settings()
-
-
-def cache(mode=2, auto_empty=2, **auto):
+def cache(mode=2, auto_empty=2, drying=3, **auto):
     """4.23 low bits: 2 = sweeping, 1 = mopping, 3 = mopping after sweeping on this robot's codes (see _mode)."""
     keys = {"SmartHost": 0, "CleanRoute": 1, "SmartAutoMop": -1, "SmartAutoWash": 0, **auto}
     return {(4, 50): (json.dumps([{"k": k, "v": v} for k, v in keys.items()]), 0), (4, 23): (mode, 0),
-            (4, 7): (0, 0), (4, 26): (0, 0), (15, 1): (auto_empty, 0), st.PROPERTIES["drying_time"]: (3, 0)}
+            (4, 7): (0, 0), (4, 26): (0, 0), (15, 1): (auto_empty, 0), st.PROPERTIES["drying_time"]: (drying, 0)}
 
 
 def by_mode():
     return {ent.mode(cache(m)): m for m in range(4)}
 
 
-def test_auto_empty(l50):
-    assert st.state(cache(), "auto_empty_mode")[0] == "high_frequency"
-    assert "intelligent" not in st.options(cache(), "auto_empty_mode")
-    assert st.table(cache(), "auto_empty_mode")["high_frequency"] == 2
-    assert st.options(cache(), "drying_time") == ["2h", "3h", "4h"]
+def test_auto_empty():
+    assert st.state(cache(), "auto_empty_mode", L50)[0] == "high_frequency"
+    assert "intelligent" not in st.options(cache(), "auto_empty_mode", L50)
+    assert st.table(cache(), "auto_empty_mode", L50)["high_frequency"] == 2
+    assert st.options(cache(), "drying_time", L50) == ["2h", "3h", "4h"]
+
+
+def test_auto_empty_left_by_an_older_version():
+    for value in (4, 5):
+        c = cache(auto_empty=value)
+        assert st.state(c, "auto_empty_mode", L50) == ("high_frequency", value)
+        assert st.available(c, "auto_empty_mode", L50)
+        for option, n in (("standard", 1), ("high_frequency", 2)):
+            assert st.plan(c, "auto_empty_mode", option.encode(), model=L50) == [[{"siid": 15, "piid": 1, "value": n}]]
+
+
+def test_drying_time_left_by_an_older_version():
+    c = cache(drying=1)
+    assert st.state(c, "drying_time", L50) == ("1h", 1) and st.available(c, "drying_time", L50)
+    assert st.config(c, "drying_time", L50)["options"] == ["1h", "2h", "3h", "4h"]
+    assert st.plan(c, "drying_time", b"2h", model=L50) == [[{"siid": 4, "piid": 40, "value": 2}]]
+    assert st.plan(cache(drying=2), "drying_time", b"1h", model=L50) is None  # gone once another is chosen
 
 
 def test_other_models_unchanged():
@@ -42,7 +50,7 @@ def test_other_models_unchanged():
     assert ent.select_options("cleaning_route", "dreame.vacuum.r2449a") == ("quick", "standard")
 
 
-def test_second_cleaning(l50):
+def test_second_cleaning():
     for suffix, key in (("auto_recleaning", "SmartAutoMop"), ("auto_rewashing", "SmartAutoWash")):
         assert st.state(cache(), suffix)[0] == "off"
         assert st.state(cache(**{key: -2}), suffix)[0] == "off"
@@ -66,18 +74,15 @@ def test_two_robots_keep_their_own_options():
     async def call(method, params, **kw):
         sent.append(params)
     ctx = SimpleNamespace(cache=cache(), call=call)
-    try:
-        for provider, name in ((first, "intelligent"), (second, "high_frequency"), (first, "intelligent")):
-            assert provider.states(ctx)["auto_empty_mode"][0] == name
-            configs = {s: c for _, s, c in provider.configs(ctx)}
-            assert name in configs["auto_empty_mode"]["options"]
-        asyncio.run(second._command("auto_empty_mode", ctx, b"high_frequency"))
-        assert len(sent) == 1
-        asyncio.run(first._command("auto_empty_mode", ctx, b"low_frequency"))
-        second.states(ctx)
-        assert st.MODEL == L50
-    finally:
-        st.Settings()
+    for provider, name in ((first, "intelligent"), (second, "high_frequency"), (first, "intelligent")):
+        assert provider.states(ctx)["auto_empty_mode"][0] == name
+        configs = {s: c for _, s, c in provider.configs(ctx)}
+        assert name in configs["auto_empty_mode"]["options"]
+    asyncio.run(second._command("auto_empty_mode", ctx, b"high_frequency"))
+    assert len(sent) == 1
+    asyncio.run(first._command("auto_empty_mode", ctx, b"low_frequency"))
+    assert sent[1] == [{"siid": 15, "piid": 1, "value": 3}]
+    assert second.states(ctx)["auto_empty_mode"][0] == "high_frequency"
 
 
 def test_restart_in_plain_docker(monkeypatch):

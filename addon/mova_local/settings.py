@@ -186,7 +186,6 @@ AUTO_SELECTS["auto_rewashing"] = ("Auto Rewashing", "SmartAutoWash", SECOND_CLEA
 MODEL_SELECTS = {"dreame.vacuum.r9445a": {
     "auto_empty_mode": {"off": 0, "standard": 1, "high_frequency": 2, "low_frequency": 3},
     "drying_time": {"2h": 2, "3h": 3, "4h": 4}}}
-MODEL = ""  # the robot being worked on: each Settings sets its own before it uses the tables (docs/MULTI-ROBOT.md)
 BACKWASH = "BackWashType"
 FREQUENCY = {"by_area": 1, "by_time": 2, "by_room": 3, "intelligent": 4}  # tables.SelfCleanFrequency
 SUPER_WASH = "SuperWash"
@@ -304,11 +303,14 @@ def languages(c):
     return {LANGUAGE_NAMES.get(x, x.lower()): x for x in dict.fromkeys(codes)}
 
 
-def table(c, suffix):
+def table(c, suffix, model=""):
     """{option: value} of a PLAIN_SELECTS row on this robot (None = carpet ignore, which writes 4.33)."""
     options = PLAIN_SELECTS[suffix][2]
-    if suffix in MODEL_SELECTS.get(MODEL, ()):
-        return MODEL_SELECTS[MODEL][suffix]
+    if suffix in MODEL_SELECTS.get(model, ()):
+        own = MODEL_SELECTS[model][suffix]
+        if suffix == "drying_time" and ent.raw(c, DRYING) == 1:  # set before this table: listed until another is chosen
+            return {"1h": 1, **own}
+        return own
     if suffix == "voice_assistant_language":
         return languages(c)
     if suffix == "auto_empty_mode":
@@ -380,7 +382,7 @@ def exists(c, suffix):
     return prop is not None and ent.raw(c, prop) is not None
 
 
-def state(c, suffix):
+def state(c, suffix, model=""):
     """(state str or None, raw value) of one entity. None means unknown, and the entity is then unavailable."""
     if suffix in PLAIN_SWITCHES or suffix in RENAMED_SWITCHES:
         v = ent.raw(c, _prop(suffix))
@@ -412,7 +414,10 @@ def state(c, suffix):
             return None, None
         if suffix == "carpet_cleaning" and ent.num(c, CARPET_RECOGNITION) not in (None, 1):
             return "ignore", v  # recognition off (0, or 3 = off with boost kept) [T dreame/device.py:8367-8376]
-        return {n: k for k, n in table(c, suffix).items()}.get(v), v
+        names = {n: k for k, n in table(c, suffix, model).items()}
+        if suffix == "auto_empty_mode" and suffix in MODEL_SELECTS.get(model, ()):
+            names.update({4: "high_frequency", 5: "high_frequency"})  # written by 0.3.20 and before
+        return names.get(v), v
     if suffix in AUTO_SELECTS:
         _, key, options = AUTO_SELECTS[suffix]
         v = ent.auto_switch(c, key)
@@ -436,8 +441,8 @@ def state(c, suffix):
     return None, None
 
 
-def available(c, suffix):
-    if state(c, suffix)[0] is None:
+def available(c, suffix, model=""):
+    if state(c, suffix, model)[0] is None:
         return False
     if suffix == "intelligent_stain_cleaning":  # the app greys it out while obstacle detection (value 2) is off
         return _ai(c) is not None and bool(_ai(c) & OBSTACLE)
@@ -455,7 +460,7 @@ def available(c, suffix):
     return True
 
 
-def config(c, suffix):
+def config(c, suffix, model=""):
     component = ENTITIES[suffix]
     if suffix in PLAIN_SWITCHES:
         name = PLAIN_SWITCHES[suffix]
@@ -471,7 +476,7 @@ def config(c, suffix):
                 **{k: v[0] for k, v in (*PLAIN_SELECTS.items(), *AUTO_SELECTS.items(), *NUMBERS.items())}}[suffix]
     cfg = {"name": name, "entity_category": CONFIG}
     if component == "select":
-        cfg["options"] = options(c, suffix)
+        cfg["options"] = options(c, suffix, model)
     elif component == "number":
         _, lo, hi, step, unit = NUMBERS[suffix]
         cfg.update({"min": lo, "max": hi, "step": step, "mode": "box" if suffix == "wetness_level" else "slider"})
@@ -482,9 +487,9 @@ def config(c, suffix):
     return cfg
 
 
-def options(c, suffix):
+def options(c, suffix, model=""):
     if suffix in PLAIN_SELECTS:
-        return list(table(c, suffix))
+        return list(table(c, suffix, model))
     if suffix in AUTO_SELECTS:
         return list(AUTO_SELECTS[suffix][2])
     if suffix == "self_clean_frequency":
@@ -518,11 +523,12 @@ def _number(payload):
     return int(f) if f.is_integer() else None
 
 
-def plan(c, suffix, payload, previous=None):
+def plan(c, suffix, payload, previous=None, model=""):
     """The writes for one HA command: a list of set_properties params, [] for nothing to change, or None when the
     command is refused (unknown payload, entity missing or unavailable, an input of the write unknown)."""
     component = ENTITIES.get(suffix)
-    if component is None or not isinstance(payload, bytes) or not exists(c, suffix) or not available(c, suffix):
+    if component is None or not isinstance(payload, bytes) or not exists(c, suffix) \
+            or not available(c, suffix, model):
         return None
     previous = previous or {}
     if component == "switch":
@@ -579,10 +585,10 @@ def plan(c, suffix, payload, previous=None):
         option = payload.decode("utf-8")
     except UnicodeDecodeError:
         return None
-    if option not in options(c, suffix):
+    if option not in options(c, suffix, model):
         return None
     if suffix in PLAIN_SELECTS:
-        prop, value = PLAIN_SELECTS[suffix][1], table(c, suffix)[option]
+        prop, value = PLAIN_SELECTS[suffix][1], table(c, suffix, model)[option]
         if suffix == "carpet_cleaning":
             return _carpet(c, value)
         if suffix == "auto_empty_mode" and value == HIGH_FREQUENCY:
@@ -726,7 +732,6 @@ class Settings:
 
     def __init__(self, model=""):
         self.model = model
-        self._use_model()
         self.routes = {("GET", "/api/settings/dnd"): (self._dnd_get, "ha"),
                        ("POST", "/api/settings/dnd"): (self._dnd_post, "ha"),
                        ("POST", "/api/settings/time_zone"): (self._time_zone, "ha")}
@@ -737,34 +742,27 @@ class Settings:
                          for suffix, component in ENTITIES.items()}
         self.previous = {}  # last non-zero self-clean value per frequency, as Tasshack keeps it [T device.py:1055-1062]
 
-    def _use_model(self):
-        global MODEL
-        MODEL = self.model
-
     def configs(self, ctx):
         c = ctx.cache
         for suffix, component in ENTITIES.items():
-            self._use_model()  # in the loop: another robot's turn may come between two yields
             if exists(c, suffix):
-                yield component, suffix, config(c, suffix)
+                yield component, suffix, config(c, suffix, self.model)
 
     def states(self, ctx):
-        self._use_model()
         c, out = ctx.cache, {}
         freq, scv = self_clean_frequency(c), self_clean_value(c)
         if freq in ("by_time", "by_area") and scv:
             self.previous[freq] = scv
         for suffix in ENTITIES:
             if exists(c, suffix):
-                value, raw = state(c, suffix)
-                out[suffix] = (value, {"value": raw}, available(c, suffix))
+                value, raw = state(c, suffix, self.model)
+                out[suffix] = (value, {"value": raw}, available(c, suffix, self.model))
         return out
 
     async def _command(self, suffix, ctx, payload):
         if suffix in FRESH and exists(ctx.cache, suffix):
             await ctx.call("get_properties", [{"siid": s, "piid": p} for s, p in FRESH[suffix]])
-        self._use_model()
-        for params in plan(ctx.cache, suffix, payload, self.previous) or ():
+        for params in plan(ctx.cache, suffix, payload, self.previous, self.model) or ():
             key = _key(suffix, params)
             await ctx.call("set_properties", params, key=key, period=DND_PERIOD if key == DND_KEY else 1.0)
 
